@@ -1,4 +1,4 @@
-<img align="right" src="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/marks/psyweb.png" width="96" height="96" alt="PsyWeb">
+<img align="right" src="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/marks/psyweb.png?v=2" width="96" height="96" alt="PsyWeb">
 
 # PsyWeb
 
