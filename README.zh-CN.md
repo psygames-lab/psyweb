@@ -1,11 +1,12 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/marks/dark/psyweb.png">
-  <img align="right" src="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/marks/psyweb.png?v=2" width="96" height="96" alt="PsyWeb">
-</picture>
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/marks/dark/psyweb.png">
+    <img align="absmiddle" src="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/marks/psyweb.png?v=2" width="56" height="56" alt="">
+  </picture>
+  PsyWeb
+</h1>
 
-# PsyWeb
-
-[English](README.md) · [PsyGames Lab](https://github.com/psygames-lab/.github/blob/main/profile/README.zh-CN.md) · [系统架构](https://github.com/psygames-lab/.github/blob/main/profile/README.zh-CN.md#系统架构) · [设备通信时序](https://github.com/psygames-lab/psybridge/blob/main/README.zh-CN.md#服务架构)
+[English](README.md) · [官网](https://psygames-lab.github.io/) · [PsyGames Lab](https://github.com/psygames-lab/.github/blob/main/profile/README.zh-CN.md) · [系统架构](https://github.com/psygames-lab/.github/blob/main/profile/README.zh-CN.md#系统架构) · [设备通信时序](https://github.com/psygames-lab/psybridge/blob/main/README.zh-CN.md#服务架构)
 
 原生 ES 模块，无打包依赖。从仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，用 Chrome 打开 [示例](http://127.0.0.1:8000/example/)。默认「Behavior only」（纯行为）模式。依次选择 Start、Hit、Miss、Hit、End。结束后选择「Save to folder」保存到目录，或逐文件下载到同一局的文件夹。行为数据暂存在页面内存，离开前务必保存。在当前页面再次开始时，前几局的文件仍可从下方折叠栏下载。刷新页面会清空这些链接。
 
