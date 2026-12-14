@@ -2,7 +2,7 @@
 
 # PsyWeb
 
-[简体中文](README.zh-CN.md) · [PsyGames Lab](https://github.com/psygames-lab)
+[简体中文](README.zh-CN.md) · [PsyGames Lab](https://github.com/psygames-lab) · [Architecture](https://github.com/psygames-lab/.github/blob/main/profile/README.md#architecture) · [Device session diagram](https://github.com/psygames-lab/psybridge#how-a-session-works)
 
 Capture browser events with a native JavaScript module. No bundler or Godot installation is required.
 
