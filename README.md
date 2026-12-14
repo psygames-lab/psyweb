@@ -1,3 +1,5 @@
+<img align="right" src="https://raw.githubusercontent.com/psygames-lab/.github/main/profile/assets/psyweb.png" width="96" height="96" alt="PsyWeb">
+
 # PsyWeb
 
 [简体中文](README.zh-CN.md) · [PsyGames Lab](https://github.com/psygames-lab)
