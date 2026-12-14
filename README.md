@@ -1,8 +1,18 @@
 # PsyWeb
 
-原生 ES 模块，无打包依赖。从仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，用 Chrome 打开 [示例](http://127.0.0.1:8000/example/)。默认纯行为模式。结束后选择保存目录，或逐文件下载到同一局的文件夹。行为数据暂存在页面内存，离开前务必保存。在当前页面再次开始时，前几局的文件仍可从下方折叠栏下载。刷新页面会清空这些链接。
+[简体中文](README.zh-CN.md) · [PsyGames Lab](https://github.com/psygames-lab)
 
-## 最短接入
+Capture browser events with a native JavaScript module. No bundler or Godot installation is required.
+
+## Try the demo
+
+From this repository run `python -m http.server 8000 --bind 127.0.0.1`. Open the [local demo](http://127.0.0.1:8000/example/) in Chrome. Leave **Behavior only** selected and click **Start → Hit → Miss → Hit → End**.
+
+Choose **Save to folder** or download all files for the run into one directory. Sessions stay in memory. Previous runs remain available in the expandable download list until you reload or close the page.
+
+## Record a session
+
+Create a new `Session` for each run.
 
 ```js
 import {Session} from './src/index.js'
@@ -12,27 +22,35 @@ await s.start()
 s.beginBlock()
 s.log('gameplay', 'response', {hit: true})
 await s.end()
-const files = s.files() // 文件名到 UTF-8 文本
+const files = s.files() // Maps filenames to UTF-8 text.
 ```
 
-从按钮调用 `await s.saveTo(await window.showDirectoryPicker())` 可将文件写入所选目录下的会话子目录。无目录授权 API 时用 `s.files()` 逐个提供下载。每局新建 Session。
+In a button handler, use `await s.saveTo(await window.showDirectoryPicker())` to write a session subfolder. Use `s.files()` to offer individual downloads when directory access is unavailable.
 
-## 设备实验
+## Send markers
 
-先启动 [PsyBridge](../psybridge/README.md)。示例中选择相同的驱动并粘贴配对码，点击开始。录制或脉冲模式会播放提示音并显示色块，须由用户手势启动。自定义任务可使用下例，`token` 从本机操作员输入取得。
+Start [PsyBridge](https://github.com/psygames-lab/psybridge) and select its driver in the demo. For your own task, read `token` from the operator's pairing input. Start a session with pulses or recording from a user gesture so the browser can play the tone.
 
 ```js
-const marker_config = {game_name:'target', catalog_id:'target.pilot', catalog_version:'1.0.0',
-  rules:[{id:'hit', code:17, match:{event_type:'gameplay', event_tag:'response', 'payload.hit':true}}]}
-const s = new Session({game_name:'target', marker_config, onInterrupt: reason => console.error(reason)})
-await s.start({driver:'mock', token, pulses:true})
-s.logWithMarker('gameplay', 'response', {hit:true})
+import {Session} from './src/index.js'
+
+const marker_config = {
+  game_name: 'target', catalog_id: 'target.pilot', catalog_version: '1.0.0',
+  rules: [{id: 'hit', code: 17, match: {
+    event_type: 'gameplay', event_tag: 'response', 'payload.hit': true
+  }}]
+}
+const s = new Session({game_name: 'target', marker_config, onInterrupt: reason => console.error(reason)})
+await s.start({driver: 'mock', token, pulses: true})
+s.logWithMarker('gameplay', 'response', {hit: true})
 await s.end()
 ```
 
-- 设备选项有 `port`（18761）、`driver`、`record` 和 `pulses`。配对失败会拒绝启动。收到 onInterrupt 时暂停自己的任务，用 `files()` 保存局部数据。分别检查行为完整性与 `manifest.transport`。
-- `log` 只记事件。`logWithMarker` 匹配研究码。没有 Bridge 时只写模拟行。载荷使用小型 JSON 对象。第四参数可传相对 performance.timeOrigin 的非递减整数微秒。
-- `beginBlock()`、`endBlock(true)` 表示分段和休息。`startScope('episode', 'round')`、`startScope('probe', 'target')` 以 `endScope(kind)` 结束。输入采集默认关闭，在 Session 配置中设置 `capture_input: true` 启用。窗口失焦和可见性默认记录。通过 `sampleFrames(() => ({x, y}), 3)` 每三帧采样一次。
-- 采样回调应返回可序列化的 JSON 对象。抛出异常或返回 NaN 等无效数值时，SDK 会跳过该样本并继续采样。结束后检查 `s.manifest.recording`，有丢样时 `complete` 为 false，`dropped_samples` 为丢样数。
-- 自己注册的定时器与事件监听器应在 `s.end()` 前停止。自调用 `end()` 起，后续任务事件会抛出 `Session is not active`。等 `await s.end()` 完成后再导出。
-- 高频长时会话请评估浏览器内存和后台调度。开发测试运行 `node --test`（Node 22+）。跨 SDK 验证见 [PsySpec](../psyspec/README.md)。
+- Device options include `port` (default 18761), `driver`, `record` and `pulses`. Pairing failure rejects startup. On interruption, stop the task and save the partial files. Check `s.manifest.recording` and `s.manifest.transport` separately.
+- `log` records a behavioral event. `logWithMarker` also applies your rules. Without Bridge a match produces a local mock record. Pass small JSON objects as payloads. An optional fourth argument supplies a nondecreasing integer timestamp in microseconds relative to `performance.timeOrigin`.
+- Use `beginBlock()` and `endBlock(true)` for blocks and breaks. Pair `startScope('episode', 'round')` or `startScope('probe', 'target')` with `endScope(kind)`.
+- Focus and visibility changes are recorded by default. Set `capture_input: true` in the session configuration to capture keys and pointer actions.
+- `s.sampleFrames(() => ({x, y}), 3)` samples every third animation frame. A callback that throws, omits its return value or yields invalid numbers such as `NaN` drops that sample. Sampling continues. Check `recording.complete` and `recording.dropped_samples` at the end.
+- Stop your own timers and listeners before `s.end()`. New task events during shutdown raise `Session is not active`. Wait for `await s.end()` before exporting.
+
+For long sessions, measure memory use and check how background tabs affect sampling. Run `node --test` with Node 22+ for local tests, or [compare both SDKs](https://github.com/psygames-lab/psyspec#verify-both-sdks).
