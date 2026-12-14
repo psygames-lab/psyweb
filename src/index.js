@@ -1,5 +1,8 @@
 import {Bridge, clock, now} from './bridge.js'
 
+export {mountStudyTools} from './study-panel.js'
+export {Replay, mountReplay, drawInputs} from './replay.js'
+
 const lines = rows => rows.map(row => JSON.stringify(row) + '\n').join('')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -71,9 +74,11 @@ export class Session {
         if (pulses || record) {
           this.audio = new AudioContext()
           await this.audio.resume()
+          if (!this.active) throw new Error(this.bridge.error)
         }
         await this.bridge.open(equipment, info.event_catalog)
         if (record) await delay(3500)
+        if (!this.active) throw new Error(this.bridge.error)
         if (this.audio) await this.syncPulse('start')
         if (!this.active) throw new Error(this.bridge.error)
       } catch (e) {
@@ -93,10 +98,45 @@ export class Session {
     listen(document, 'visibilitychange', () =>
       this.log('session', 'visibility', {state: document.visibilityState}))
     if (this.config.capture_input) {
-      for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup']) {
-        listen(window, type, e => this.log('input', 'input_raw', e.code ?
-          {type, code: e.code, repeat: e.repeat} : {type, button: e.button, x: e.clientX, y: e.clientY}))
+      const types = ['keydown', 'keyup', 'pointerdown', 'pointerup', 'pointercancel']
+      if (this.config.capture_pointer_motion) types.push('pointermove')
+      for (const type of types) {
+        listen(window, type, e => {
+          if (e.target?.isContentEditable || e.target?.closest?.('input, textarea, select')) return
+          if (type === 'pointercancel') return this.log('input', 'input_reset', {device:'pointer:0'})
+          this.log('input', 'input_raw', e.code ?
+            {type, code: e.code, repeat: e.repeat} : {type, button: e.button, x: e.clientX, y: e.clientY})
+        })
       }
+    }
+    if (this.config.capture_gamepads && navigator.getGamepads) {
+      const previous = new Map()
+      const poll = () => {
+        this.padFrame = requestAnimationFrame(poll)
+        if (document.hidden || !document.hasFocus()) return
+        const connected = new Set()
+        for (const pad of navigator.getGamepads()) {
+          if (!pad?.connected) continue
+          const device = 'gamepad:' + pad.index
+          connected.add(device)
+          const values = previous.get(device) ?? {}
+          const sample = (key, value) => {
+            if (value !== values[key]) this.recordInput(device, key, value)
+            values[key] = value
+          }
+          pad.axes.forEach((value, i) => sample('axis' + i, value))
+          pad.buttons.forEach((button, i) => sample('button' + i, button.value))
+          previous.set(device, values)
+        }
+        for (const device of previous.keys()) {
+          if (connected.has(device)) continue
+          this.log('input', 'input_reset', {device})
+          previous.delete(device)
+        }
+      }
+      listen(window, 'blur', () => previous.clear())
+      listen(document, 'visibilitychange', () => previous.clear())
+      poll()
     }
   }
 
@@ -168,6 +208,17 @@ export class Session {
     this[kind] = null
   }
 
+  recordInput(device, control, value) {
+    return this.log('input', 'input_raw', {device, control, value})
+  }
+
+  recordStep(tick, actions, state) {
+    const t = now()
+    const sample = snapshot(state)
+    this.log('input', 'input_step', {tick, actions}, t)
+    this.log('frame', 'frame_sample', {...sample, tick}, t)
+  }
+
   sampleFrames(sample, interval = 1) {
     if (!this.active || this.closing) throw new Error('Session is not active')
     if (!Number.isInteger(interval) || interval < 1) throw new Error('Expected a positive frame interval')
@@ -220,6 +271,7 @@ export class Session {
 
   finishTask() {
     this.listeners?.abort()
+    if (this.padFrame != null) cancelAnimationFrame(this.padFrame)
     if (this.frame != null) cancelAnimationFrame(this.frame)
     this.endScope('probe')
     this.endScope('episode')
@@ -245,6 +297,8 @@ export class Session {
       [this.id + '_raw_events.jsonl']: lines(this.rows),
       [this.id + '_session_manifest.json']: JSON.stringify(this.manifest, null, 2)
     }
+    if (this.config.marker_config && this.config.export_catalog)
+      files['marker_config.json'] = JSON.stringify(this.config.marker_config, null, 2)
     if (this.bridge) {
       files['marker_requests.jsonl'] = lines(this.bridge.audit)
       files['clock_pairs.jsonl'] = lines(this.bridge.pairs)
@@ -260,5 +314,144 @@ export class Session {
       await stream.write(data)
       await stream.close()
     }
+  }
+}
+
+export class StudyTools {
+  #equipment
+  #busy = false
+
+  constructor(config) {
+    this.config = config
+    this.label = ''
+    this.history = []
+  }
+
+  static commonRules() {
+    return ['round_start', 'pause', 'resume'].map((id, i) =>
+      ({id, match: {event_type: 'gameplay', event_tag: id}, code: 10 + i}))
+  }
+
+  static async resolveCatalog(defaults, overrides = {}) {
+    const catalog = structuredClone(defaults)
+    if (!catalog?.game_name || !Array.isArray(catalog.rules)) throw new Error('Invalid marker catalog')
+    const ids = new Set()
+    const used = new Set()
+    let changed = false
+    for (const rule of catalog.rules) {
+      if (ids.has(rule.id)) throw new Error('Duplicate marker ID')
+      ids.add(rule.id)
+      if (Object.hasOwn(overrides, rule.id) && rule.code !== overrides[rule.id]) {
+        changed = true
+        rule.code = overrides[rule.id]
+      }
+      if (used.has(rule.code)) throw new Error('Duplicate marker code')
+      used.add(rule.code)
+    }
+    if (Object.keys(overrides).some(id => !ids.has(id))) throw new Error('Unknown marker ID')
+    markerRules(catalog, true)
+    if (changed) {
+      const bytes = new TextEncoder().encode(JSON.stringify([...used]))
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+      catalog.catalog_version += '+' + [...hash.slice(0, 5)].map(n => n.toString(16).padStart(2, '0')).join('')
+    }
+    return catalog
+  }
+
+  async check({driver = 'none', record = false, token = '', port = 18761}, code) {
+    if (this.session) throw new Error('End the current session first')
+    if (code !== undefined && (driver === 'none' || !Number.isInteger(code) || code < 1 || code > 255))
+      throw new Error('Select a marker output and a test code from 1 to 255')
+    if (!record && driver === 'none') return 'Behavior only'
+    if (!token.trim() || !Number.isInteger(port) || port < 1 || port > 65535)
+      throw new Error('Enter the running PsyBridge port and access key')
+    const bridge = new Bridge('test_web_' + crypto.randomUUID(), () => {})
+    const settings = {driver, record, port, token: token.trim()}
+    if (code === undefined) {
+      const reply = await bridge.check(settings)
+      if (reply.check !== 'ready') throw new Error(reply.check || 'Update PsyBridge to check devices')
+      return [driver === 'mock' ? 'Mock · no hardware' : driver === 'lsl' ? 'LSL · receiver required at Play' :
+        driver !== 'none' ? driver.toUpperCase() : '', record ? 'OBS ready' : ''].filter(Boolean).join(' · ')
+    }
+    await bridge.open({...settings, record: false})
+    bridge.marker({event_id: 'test', event_tag: 'test_marker', timestamp_usec: now()}, code)
+    await bridge.close()
+    const result = bridge.audit.find(p => p.type === 'marker.result')?.body.status
+    if (result === 'simulated') return 'Mock · simulated code ' + code + '. No hardware output.'
+    if (result !== 'driver_returned') throw new Error('Test unconfirmed')
+    return 'Sent ' + code + ' · verify receipt on the recorder'
+  }
+
+  async apply(options = {}) {
+    if (this.session || this.#busy) throw new Error('Study Tools is busy')
+    this.#busy = true
+    try {
+      const participant = (options.participant_label || '').trim()
+      const enabled = options.enabled ?? !!participant
+      const {driver = 'none', record = false, port = 18761, token = ''} = options
+      const equipment = enabled && (record || driver !== 'none')
+        ? {driver, record, port, token: token.trim(), pulses: true} : undefined
+      const catalog = enabled && this.config.marker_config
+        ? await StudyTools.resolveCatalog(this.config.marker_config, options.overrides) : undefined
+      if (catalog && catalog.game_name !== this.config.game_name) throw new Error('Catalog belongs to another game')
+      if (equipment) await this.check(equipment)
+      this.#equipment = equipment
+      this.settings = {enabled, participant_label: participant, marker_config: catalog, study_blocks: !!options.study_blocks}
+      this.label = !enabled ? '' : !equipment ? 'BEHAVIOR ONLY' :
+        ['LOG', record && 'VIDEO', driver !== 'none' && driver.toUpperCase()].filter(Boolean).join(' + ')
+      return this.label
+    } finally {
+      this.#busy = false
+    }
+  }
+
+  async play() {
+    if (this.session || this.#busy) throw new Error('Study Tools is busy')
+    if (!this.settings?.enabled) return
+    const {participant_label, marker_config, study_blocks} = this.settings
+    const session = new Session({...this.config, export_catalog: true, participant_label, marker_config,
+      metadata: {...this.config.metadata, study_blocks},
+      onInterrupt: reason => {
+        this.#archive(session)
+        this.config.onInterrupt?.(reason)
+      }})
+    this.session = session
+    this.#busy = true
+    try {
+      return await session.start(this.#equipment)
+    } catch (error) {
+      this.session = undefined
+      throw error
+    } finally {
+      this.#busy = false
+    }
+  }
+
+  observe(tag, payload = {}) {
+    const s = this.session
+    if (!s || s.closing || this.#busy) return
+    if (this.settings.study_blocks) {
+      if (tag === 'pause') s.endBlock(true)
+      if (tag === 'round_start' || tag === 'resume') s.beginBlock()
+    }
+    return s.bridge ? s.logWithMarker('gameplay', tag, payload) : s.log('gameplay', tag, payload)
+  }
+
+  #archive(session) {
+    if (session !== this.session) return
+    this.session = undefined
+    this.history.unshift(session)
+  }
+
+  async stop(reason = 'completed') {
+    const s = this.session
+    if (!s || s.closing) return
+    if (this.#busy) {
+      s.bridge?.fail('cancelled')
+      return
+    }
+    await s.end(reason)
+    this.#archive(s)
+    return s
   }
 }

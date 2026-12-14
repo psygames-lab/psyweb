@@ -12,7 +12,7 @@ export class Bridge {
     this.counts = {sent: 0, rejected: 0, unknown: 0, suppressed: 0, failed: 0}
   }
 
-  async open({token, driver = 'mock', port = 18761, record = false}, catalog) {
+  async pair({token, driver = 'mock', port = 18761}, check) {
     this.driver = driver
     this.socket = new WebSocket('ws://127.0.0.1:' + Number(port) + '/v1')
     this.socket.onclose = event => {
@@ -20,7 +20,23 @@ export class Bridge {
     }
     this.socket.onmessage = event => this.receive(JSON.parse(event.data))
     await this.wait('connected')
-    await this.wait('hello.ok', 'hello', {token, clock_id: clock, sdk: 'psyweb', sdk_version: '0.1.0'})
+    return this.wait('hello.ok', 'hello', {token, clock_id: clock, sdk: 'psyweb', sdk_version: '0.1.0', check})
+  }
+
+  async check(settings) {
+    try {
+      return await this.pair(settings, {driver: settings.driver, record: settings.record})
+    } finally {
+      if (this.socket) {
+        this.socket.onclose = null
+        this.socket.close()
+      }
+    }
+  }
+
+  async open(settings, catalog) {
+    const {driver = 'mock', record = false} = settings
+    await this.pair(settings)
     await this.wait('session.ready', 'session.open', {driver, record, catalog})
     this.ping()
     this.timer = setInterval(() => {
@@ -38,10 +54,10 @@ export class Bridge {
     })
   }
 
-  resolve(type) {
+  resolve(type, body) {
     if (type !== this.waiter?.expected) return
     clearTimeout(this.waiter.timer)
-    this.waiter.resolve()
+    this.waiter.resolve(body)
     this.waiter = null
   }
 
@@ -95,7 +111,7 @@ export class Bridge {
       this.socket.close()
       if (body.status !== 'closed') return this.fail(body.reason || 'interrupted')
     }
-    this.resolve(type)
+    this.resolve(type, body)
   }
 
   fail(reason) {

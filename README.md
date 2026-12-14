@@ -10,11 +10,36 @@
 
 Capture browser events with a native JavaScript module. No bundler or Godot installation is required.
 
+For game integration, follow the [Study Tools design guide](https://github.com/psygames-lab/psyspec/blob/main/STUDY_TOOLS.md). It covers menu behavior, session boundaries, browser pairing and shared marker semantics. The [Study Tools example](example/study.html) uses the optional browser panel and controller.
+
 ## Try the demo
 
 From this repository run `python -m http.server 8000 --bind 127.0.0.1`. Open the [local demo](http://127.0.0.1:8000/example/) in Chrome. Leave **Behavior only** selected and click **Start → Hit → Miss → Hit → End**.
 
 Choose **Save to folder** or download all files for the run into one directory. Sessions stay in memory. Previous runs remain available in the expandable download list until you reload or close the page.
+
+## Study Tools
+
+Open [Target with Study Tools](http://127.0.0.1:8000/example/study.html) on the same server. Play once without capture. Enter a Sub ID in Study Tools, enable pause splitting, select Done and use Play → Pause → Resume → Stop. Download the files under **Study Tools → Sessions** before closing the tab. History lives in memory.
+
+```js
+import {StudyTools, mountStudyTools} from './src/index.js'
+
+const study = new StudyTools({
+  game_name: 'target',
+  marker_config: {game_name: 'target', catalog_id: 'target.example',
+    catalog_version: '1.0.0', rules: StudyTools.commonRules()},
+  onInterrupt: reason => console.error('Session interrupted', reason)
+})
+const showHistory = mountStudyTools(panel, study, label => {
+  menuButton.textContent = label ? 'Study Tools · ' + label : 'Study Tools'
+  panel.hidden = true
+})
+```
+
+Supply the panel element and menu button from the game. Call `showHistory()` each time the panel opens. The game owns the styles and menu. For custom controls, call `await study.apply({participant_label, study_blocks, overrides})`. Overrides map rule IDs to integer codes. Add `driver`, `record`, `port` and `token` only for a running PsyBridge authorized for this origin. Applying checks devices without starting capture. Use `study.check(options, code)` for an explicit isolated test.
+
+Call `await study.play()` from the Play gesture. It returns a Session when enabled and leaves ordinary play unrecorded. Report each real transition once with `study.observe('round_start')`, `study.observe('pause')` and `study.observe('resume')`. Use `study.observe(tag, payload)` for other game events. Await `study.stop()` at the end or use it to cancel preparation. Handle interruptions and allow export of incomplete runs. The active session also supports input and state capture. Run `node --test` with a sibling PsySpec checkout to include the shared examples.
 
 ## Record a session
 
@@ -32,6 +57,30 @@ const files = s.files() // Maps filenames to UTF-8 text.
 ```
 
 In a button handler, use `await s.saveTo(await window.showDirectoryPicker())` to write a session subfolder. Use `s.files()` to offer individual downloads when directory access is unavailable.
+
+## State and input replay
+
+Use `s.sampleFrames(() => game.captureState())` for state recording. Use `s.recordInput('keyboard:0', 'KeyD', 1)` for a gameplay control and zero for release. Optional session settings include `capture_input` for keys and pointer buttons, `capture_pointer_motion` for movement with pointer capture and `capture_gamepads` for polling connected controllers on animation frames. Polling can miss short taps. Limit capture to gameplay.
+
+To support simulation, set `build_version` and [metadata.replay](https://github.com/psygames-lab/psyspec/blob/main/REPLAY.md). Replace the frame sampler with `s.recordStep(tick, actions, game.captureState())` after each fixed game update, starting at tick 1. Include empty batches. The game defines the ordered actions it consumed.
+
+```js
+import {Replay, mountReplay} from './src/index.js'
+
+function showReplay(container, manifestText, rawText, game) {
+  const replay = Replay.fromJSONL(manifestText, rawText)
+  replay.applyState = state => game.applyState(state)
+  replay.seek(0)
+  const unmount = mountReplay(container, replay)
+  return {replay, unmount}
+}
+```
+
+The optional widget shows a compact 78-key keyboard with inverted-T arrows, mouse or gamepad for each recorded device and advances the clock. To keep the layout stable when drawing manually, pass `replay.devices` as the third argument to `drawInputs`. Call `unmount()` on close. A custom UI can use `drawInputs(canvas, replay.controls)`, `play()`, `pause()`, `speed`, `advance(seconds)`, `seek(usec)`, `seekRow(index)` and `step(±1)`. On `change`, `state` is null before the first sample. Set `interpolateFields` to selected continuous top-level fields only.
+
+For simulation use `replay.simulate(reset, update)`. Reset an isolated game with `reset(profile, build)` and return its initial state or null for incompatibility. Return a state from `update(actions, deltaSeconds, tick)`. These callbacks must have no external effects. The SDK verifies all samples before displaying the result. Catch errors to show the reason and continue recorded playback. Use `replay.useRecorded()` to switch back.
+
+Run `node --test` with PsySpec checked out at `../psyspec`.
 
 ## Send markers
 

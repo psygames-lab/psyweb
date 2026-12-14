@@ -25,6 +25,10 @@ const files = s.files() // 文件名到 UTF-8 文本
 
 从按钮调用 `await s.saveTo(await window.showDirectoryPicker())` 可将文件写入所选目录下的会话子目录。无目录授权 API 时用 `s.files()` 逐个提供下载。每局新建 Session。
 
+## 状态与输入回放
+
+游戏提供 `captureState()` 和 `applyState(state)`。只记录状态可以用原有采样器。用 `recordInput` 记录输入，或在游戏中按需启用 `capture_input` 和 `capture_gamepads`。手柄按浏览器动画帧轮询，可能漏掉很短的按键。若还需要输入模拟，按 [PsySpec](https://github.com/psygames-lab/psyspec/blob/main/REPLAY.md) 保存初始条件和版本，每个固定步用 `recordStep` 同时写入有序输入和步后状态，替代原采样器。模拟需要隔离的重置和更新回调。逐步核对失败时保留原始状态回放。见[接入示例](README.md#state-and-input-replay)。
+
 ## 设备实验
 
 先启动 [PsyBridge](https://github.com/psygames-lab/psybridge/blob/main/README.zh-CN.md)。示例中选择相同的驱动并粘贴配对码，点击开始。录制或脉冲模式会播放提示音并显示色块，须由用户手势启动。自定义任务可使用下例，`token` 从本机操作员输入取得。

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Target · Study Tools</title>
+<style>
+  body { max-width:40rem; margin:6vh auto; padding:0 1rem; background:#f3f7f4; color:#183e43; font:16px/1.6 system-ui }
+  button, input, select, fieldset { max-width:100%; padding:.5rem .8rem; font:inherit; border:1px solid #bcd2cd; border-radius:.5rem }
+  button, summary { cursor:pointer; overflow-wrap:anywhere }
+  button { background:white; margin:.25rem 0 }
+  button:enabled:not([name=reset]) { background:#12655e; color:white }
+  label, summary { display:block; margin:.6rem 0 }
+  input[type=number] { width:5rem }
+  fieldset { min-width:0; background:white; padding:1rem }
+  legend, summary { font-weight:650 }
+</style>
+<h1>Target</h1>
+<section id="menu"><button id="play">Play</button> <button id="tools">Study Tools</button></section>
+<section id="settings" hidden></section>
+<section id="game" hidden>
+  <button id="hit">Hit</button> <button id="miss">Miss</button>
+  <button id="pause">Pause</button> <button id="stop">Stop</button>
+</section>
+<p role="status" id="status"></p>
+<script type="module">
+import {StudyTools, mountStudyTools} from '../src/index.js'
+const el = id => document.getElementById(id)
+const status = message => { el('status').textContent = message }
+const study = new StudyTools({game_name: 'target', onInterrupt: reason => menu('Interrupted · ' + reason),
+  marker_config: {game_name: 'target', catalog_id: 'target.study', catalog_version: '1.0.0',
+    rules: [...StudyTools.commonRules(), {id: 'hit', code: 17,
+      match: {event_type: 'gameplay', event_tag: 'response', 'payload.hit': true}}]}})
+function menu(message) {
+  el('menu').hidden = false
+  el('settings').hidden = el('game').hidden = true
+  status(message)
+}
+const history = mountStudyTools(el('settings'), study, label => {
+  el('tools').textContent = label ? 'Study Tools · ' + label : 'Study Tools'
+  menu(label ? 'Configured · capture starts at Play' : '')
+})
+el('tools').onclick = () => {
+  history()
+  el('settings').hidden = false
+  el('menu').hidden = true
+  status('')
+}
+let paused, score, indicator
+function controls(locked) {
+  for (const id of ['hit', 'miss', 'pause']) el(id).disabled = locked || (paused && id !== 'pause')
+  el('pause').textContent = paused ? 'Resume' : 'Pause'
+}
+el('play').onclick = async () => {
+  el('game').hidden = false
+  el('menu').hidden = true
+  paused = false
+  score = 0
+  controls(true)
+  el('stop').disabled = false
+  status('Preparing…')
+  try {
+    await study.play()
+    study.observe('round_start')
+    controls(false)
+    indicator = study.label ? 'Recording · ' + study.label : 'Free play'
+    status(indicator)
+  } catch (error) { menu('Could not start · ' + error.message) }
+}
+for (const id of ['hit', 'miss']) el(id).onclick = () => {
+  study.observe('response', {hit: id === 'hit'})
+  if (id === 'hit') score++
+  status(indicator + ' · Hits ' + score)
+}
+el('pause').onclick = () => {
+  paused = !paused
+  study.observe(paused ? 'pause' : 'resume')
+  controls(false)
+}
+el('stop').onclick = async () => {
+  controls(true)
+  el('stop').disabled = true
+  try {
+    const session = await study.stop()
+    menu(session ? 'Export this run in Study Tools → Sessions before leaving.' : '')
+  } catch (error) { menu('Interrupted · ' + error.message) }
+}
+</script>
+</html>
