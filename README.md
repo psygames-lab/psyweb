@@ -1,7 +1,38 @@
 # PsyWeb
 
-面向 JavaScript 和 TypeScript 游戏的行为采集 SDK。当前是设计阶段的仓库入口，尚未提供可安装的包。
+原生 ES 模块，无打包依赖。从仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，用 Chrome 打开 [示例](http://127.0.0.1:8000/example/)。默认纯行为模式。结束后选择保存目录，或逐文件下载到同一局的文件夹。行为数据暂存在页面内存，离开前务必保存。在当前页面再次开始时，前几局的文件仍可从下方折叠栏下载。刷新页面会清空这些链接。
 
-第一轮验证以一个短任务为对象，记录会话、命中与未命中事件，导出和 PsyGodot 相同的事件流与清单。随后接入可选的本机 PsyBridge，验证重复事件码、页面失焦、重载和断线。
+## 最短接入
 
-协议以 PsySpec 的 [架构设计](../psyspec/ARCHITECTURE.md) 为准。游戏与示例放在独立的 Web 游戏库中。
+```js
+import {Session} from './src/index.js'
+
+const s = new Session({game_name: 'target'})
+await s.start()
+s.beginBlock()
+s.log('gameplay', 'response', {hit: true})
+await s.end()
+const files = s.files() // 文件名到 UTF-8 文本
+```
+
+从按钮调用 `await s.saveTo(await window.showDirectoryPicker())` 可将文件写入所选目录下的会话子目录。无目录授权 API 时用 `s.files()` 逐个提供下载。每局新建 Session。
+
+## 设备实验
+
+先启动 [PsyBridge](../psybridge/README.md)。示例中选择相同的驱动并粘贴配对码，点击开始。录制或脉冲模式会播放提示音并显示色块，须由用户手势启动。自定义任务可使用下例，`token` 从本机操作员输入取得。
+
+```js
+const marker_config = {game_name:'target', catalog_id:'target.pilot', catalog_version:'1.0.0',
+  rules:[{id:'hit', code:17, match:{event_type:'gameplay', event_tag:'response', 'payload.hit':true}}]}
+const s = new Session({game_name:'target', marker_config, onInterrupt: reason => console.error(reason)})
+await s.start({driver:'mock', token, pulses:true})
+s.logWithMarker('gameplay', 'response', {hit:true})
+await s.end()
+```
+
+- 设备选项有 `port`（18761）、`driver`、`record` 和 `pulses`。配对失败会拒绝启动。收到 onInterrupt 时暂停自己的任务，用 `files()` 保存局部数据。分别检查行为完整性与 `manifest.transport`。
+- `log` 只记事件。`logWithMarker` 匹配研究码。没有 Bridge 时只写模拟行。载荷使用小型 JSON 对象。第四参数可传相对 performance.timeOrigin 的非递减整数微秒。
+- `beginBlock()`、`endBlock(true)` 表示分段和休息。`startScope('episode', 'round')`、`startScope('probe', 'target')` 以 `endScope(kind)` 结束。输入采集默认关闭，在 Session 配置中设置 `capture_input: true` 启用。窗口失焦和可见性默认记录。通过 `sampleFrames(() => ({x, y}), 3)` 每三帧采样一次。
+- 采样回调应返回可序列化的 JSON 对象。抛出异常或返回 NaN 等无效数值时，SDK 会跳过该样本并继续采样。结束后检查 `s.manifest.recording`，有丢样时 `complete` 为 false，`dropped_samples` 为丢样数。
+- 自己注册的定时器与事件监听器应在 `s.end()` 前停止。自调用 `end()` 起，后续任务事件会抛出 `Session is not active`。等 `await s.end()` 完成后再导出。
+- 高频长时会话请评估浏览器内存和后台调度。开发测试运行 `node --test`（Node 22+）。跨 SDK 验证见 [PsySpec](../psyspec/README.md)。

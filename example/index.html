@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>PsyWeb · 事件采集</title>
+<style>
+  body { max-width:44rem; margin:8vh auto; padding:0 1rem; color:#183e43; background:#f3f7f4; font:16px/1.6 system-ui }
+  label, button, input, select { font:inherit }
+  input, select, button, a { display:inline-block; padding:.45rem .85rem; border:1px solid #bcd2cd; border-radius:.45rem; background:white; color:inherit }
+  button:enabled { background:#12655e; color:white; cursor:pointer }
+  button:disabled { color:#899895 }
+  section { margin:1.5rem 0; display:flex; flex-wrap:wrap; gap:.6rem; align-items:center }
+  pre { overflow:auto; min-height:8rem; padding:1rem; color:#c8efdf; background:#143635; border-radius:.7rem }
+  #status, summary { overflow-wrap:anywhere }
+  summary { cursor:pointer; margin:.8rem 0; font-weight:600 }
+  a { display:block; margin-bottom:.5rem; overflow-wrap:anywhere }
+</style>
+<h1>PsyWeb 事件采集</h1>
+<p>先选模式，再开始。依次点击命中、未命中、命中，休息后继续，最后结束并保存数据。</p>
+<section>
+  <select id="mode" aria-label="模式"><option value="">纯行为</option><option value="mock">mock · 模拟打标</option><option value="loop">loop · 串口回环</option><option value="lsl">lsl · LSL 设备</option><option value="serial">serial · 串口设备</option><option value="none">仅 OBS</option></select>
+  <input id="token" type="password" placeholder="Bridge 配对码" autocomplete="off" aria-label="配对码">
+  <label><input type="checkbox" id="record"> OBS 录制</label>
+</section>
+<section><button id="start">开始</button><button disabled id="hit">命中</button><button disabled id="miss">未命中</button><button disabled id="rest">休息</button><button disabled id="stop">结束</button></section>
+<p id="status" role="status">纯行为模式可直接开始。设备模式将发送声光同步脉冲。</p>
+<pre id="events"></pre>
+<button id="save" disabled>保存到目录</button>
+<div id="downloads"></div>
+<div id="history"></div>
+<script type="module">
+import {Session} from '../src/index.js'
+const el = id => document.getElementById(id)
+const status = text => el('status').textContent = text
+let session
+const help = {
+  pairing_failed:'请重新输入本次配对码。',
+  disconnected:'请确认本机 Bridge 已启动，网页地址为 http://127.0.0.1:8000。',
+  unsupported_capability:'请检查 Bridge 的驱动类型和 --obs 选项。',
+  lsl_no_consumer:'请在 15 秒内用采集端订阅 PsyGames 流。',
+  busy:'请先关闭另一局设备实验。',
+  obs_paused:'检测到 OBS 暂停，请保留本局文件并重新采集。',
+  obs_lost:'请检查 OBS 的录制和连接状态。',
+  obs_busy:'OBS 正在录制，未接管现有录制。'
+}
+function modeChanged() {
+  const mode = el('mode').value
+  el('token').disabled = !mode
+  el('record').disabled = !mode || mode === 'none'
+  if (el('record').disabled) el('record').checked = mode === 'none'
+}
+el('mode').onchange = modeChanged
+modeChanged()
+function controls(state) {
+  for (const id of ['start','mode','token','record']) el(id).disabled = state !== 'idle'
+  for (const id of ['hit','miss','rest','stop']) el(id).disabled = state !== 'active'
+  if (state === 'idle') modeChanged()
+}
+function show() {
+  el('events').textContent = session.rows.slice(-12).map(r =>
+    [r.event_id, r.event_tag, JSON.stringify(r.payload)].join('  ')).join('\n')
+}
+function download(reason) {
+  controls('idle')
+  el('save').disabled = !window.showDirectoryPicker
+  status(reason + ' · ' + session.rows.length + ' 条事件 · ' + session.id + ' · 请在离开页面前保存本局。')
+  show()
+  for (const [name, text] of Object.entries(session.files())) {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], {type:'application/octet-stream'}))
+    a.download = name
+    a.textContent = name
+    el('downloads').append(a)
+  }
+}
+el('start').onclick = async () => {
+  const driver = el('mode').value
+  if (!driver && el('record').checked) return status('请先切换到设备模式或仅 OBS。')
+  controls('preparing')
+  el('save').disabled = true
+  if (el('downloads').childElementCount) {
+    const past = document.createElement('details')
+    const summary = document.createElement('summary')
+    summary.textContent = '下载上一局 · ' + session.id
+    past.append(summary, ...el('downloads').children)
+    el('history').prepend(past)
+  }
+  session = new Session({game_name:'target', onInterrupt: reason => download('中断 · ' + reason + ' ' + (help[reason] || '')),
+    marker_config:{game_name:'target',catalog_id:'target.pilot',catalog_version:'1.0.0',
+      rules:[{id:'hit',code:17,match:{event_type:'gameplay',event_tag:'response','payload.hit':true}}]}})
+  status(driver === 'lsl' ? '请在 15 秒内订阅 PsyGames 流…' : '正在准备…')
+  try {
+    await session.start(driver ? {driver, token:el('token').value, record:driver==='none'||el('record').checked, pulses:true} : undefined)
+    session.beginBlock()
+    el('rest').textContent = '休息'
+    controls('active')
+    status('采集中 · ' + session.id)
+    show()
+  } catch (e) { status('启动失败 · ' + e.message + ' ' + (help[e.message] || '')); controls('idle') }
+}
+for (const id of ['hit','miss']) el(id).onclick = () => {
+  session.logWithMarker('gameplay','response',{hit:id==='hit'})
+  show()
+}
+el('rest').onclick = () => {
+  if (session.inBlock) session.endBlock(true)
+  else session.beginBlock()
+  el('rest').textContent = session.inBlock ? '休息' : '继续'
+  el('hit').disabled = el('miss').disabled = !session.inBlock
+  show()
+}
+el('stop').onclick = async () => {
+  controls('closing')
+  try {
+    await session.end()
+    if (!session.bridge?.error) download('已结束')
+  } catch (e) { status('结束失败 · ' + e.message) }
+}
+el('save').onclick = async () => {
+  try {
+    await session.saveTo(await window.showDirectoryPicker())
+    status('已保存 · ' + session.id)
+  } catch (e) { status('未保存 · ' + e.message) }
+}
+</script>
+</html>
