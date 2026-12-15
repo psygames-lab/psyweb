@@ -358,20 +358,20 @@ export class StudyTools {
     return catalog
   }
 
-  async check({driver = 'none', record = false, token = '', port = 18761}, code) {
+  async check({driver = 'none', record = false, token = '', port = 18761, signal}, code) {
     if (this.session) throw new Error('End the current session first')
     if (code !== undefined && (driver === 'none' || !Number.isInteger(code) || code < 1 || code > 255))
       throw new Error('Select a marker output and a test code from 1 to 255')
     if (!record && driver === 'none') return 'Behavior only'
-    if (!token.trim() || !Number.isInteger(port) || port < 1 || port > 65535)
-      throw new Error('Enter the running PsyBridge port and access key')
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+      throw new Error('Enter a valid PsyBridge port')
     const bridge = new Bridge('test_web_' + crypto.randomUUID(), () => {})
     const settings = {driver, record, port, token: token.trim()}
     if (code === undefined) {
-      const reply = await bridge.check(settings)
+      const reply = await bridge.check(settings, signal)
       if (reply.check !== 'ready') throw new Error(reply.check || 'Update PsyBridge to check devices')
       return [driver === 'mock' ? 'Mock · no hardware' : driver === 'lsl' ? 'LSL · receiver required at Play' :
-        driver !== 'none' ? driver.toUpperCase() : '', record ? 'OBS ready' : ''].filter(Boolean).join(' · ')
+        driver !== 'none' ? driver.toUpperCase() : '', record ? (token ? 'OBS ready' : 'OBS ready · game window found') : ''].filter(Boolean).join(' · ')
     }
     await bridge.open({...settings, record: false})
     bridge.marker({event_id: 'test', event_tag: 'test_marker', timestamp_usec: now()}, code)
@@ -394,7 +394,7 @@ export class StudyTools {
       const catalog = enabled && this.config.marker_config
         ? await StudyTools.resolveCatalog(this.config.marker_config, options.overrides) : undefined
       if (catalog && catalog.game_name !== this.config.game_name) throw new Error('Catalog belongs to another game')
-      if (equipment) await this.check(equipment)
+      if (equipment) await this.check({...equipment, signal: options.signal})
       this.#equipment = equipment
       this.settings = {enabled, participant_label: participant, marker_config: catalog, study_blocks: !!options.study_blocks}
       this.label = !enabled ? '' : !equipment ? 'BEHAVIOR ONLY' :

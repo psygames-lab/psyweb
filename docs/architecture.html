@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>PsyWeb · Browser game architecture</title>
+<!-- Open in the lab workspace with the .github checkout beside psyweb. Export the SVG at 2x. -->
+<style>
+  body { margin: 0; background: #eae6ef; }
+  svg { display: block; margin: 24px auto; background: #fffaf2; color: #30105f; }
+  text { fill: currentColor; text-anchor: middle; font: 500 20px "Segoe UI", sans-serif; }
+  .name { font: bold 29px "Trebuchet MS", sans-serif; }
+  .label { font: bold 23px "Trebuchet MS", sans-serif; }
+  .note { font-size: 19px; fill: #574866; }
+  .code { font: 19px Consolas, monospace; }
+  .tag { font: bold 16px "Segoe UI", sans-serif; letter-spacing: 1.7px; fill: #684692; }
+  .left text { text-anchor: start; }
+  image { mix-blend-mode: darken; filter: brightness(1.1); }
+  rect { rx: 22; fill: #fffcf7; stroke: #d7cce1; stroke-width: 1.7; }
+  .spec { fill: #fff0be; stroke: #ebc569; }
+  .local { fill: #e0f3eb; stroke: #9bcebd; }
+  .bridge { fill: #ede7ff; stroke: #c1aded; }
+  .future { fill: #f6f1fa; stroke: #d6c6e3; }
+  .line, .arrow, .rule { fill: none; stroke: #49237b; stroke-width: 3; stroke-linecap: round; }
+  .arrow { marker-end: url(#tip); }
+  .rule { stroke: #8567a7; stroke-width: 2.5; stroke-dasharray: 5 7; marker-end: url(#constraint); }
+  .divider { stroke: #30105f; opacity: .19; stroke-width: 1.5; }
+</style>
+
+<svg id="architecture" width="960" height="762" viewBox="0 0 960 762" xmlns="http://www.w3.org/2000/svg">
+  <title>Canvas 2D, Phaser and Three.js games share PsyWeb for recording, replay and optional equipment.</title>
+  <defs>
+    <marker id="tip" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="16" refX="12" refY="8" orient="auto-start-reverse">
+      <path fill="#49237b" d="M0 1 Q0 0 2 1 L13 8 2 15 Q0 16 0 15 L3 8Z"/>
+    </marker>
+    <marker id="constraint" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="16" refX="12" refY="8" orient="auto">
+      <path stroke="#8567a7" stroke-width="2.5" fill="none" d="M2 2 11 8 2 14"/>
+    </marker>
+  </defs>
+  <rect x="32" y="24" width="896" height="84"/>
+  <text class="name" x="212" y="76">Web Games</text>
+  <path class="divider" d="M390 42V90"/>
+  <text class="label" x="656" y="74">TypeScript + Vite</text>
+
+  <path class="line" d="M480 108V139 M174 153Q174 139 188 139H772Q786 139 786 153"/>
+  <circle cx="480" cy="139" r="5" fill="#49237b"/>
+  <path class="arrow" d="M174 153V172"/>
+  <path class="arrow" d="M480 139V172"/>
+  <path class="arrow" d="M786 153V172"/>
+  <rect x="32" y="176" width="284" height="94"/>
+  <rect x="338" y="176" width="284" height="94"/>
+  <rect x="644" y="176" width="284" height="94"/>
+  <text class="name" x="174" y="218">Canvas 2D</text>
+  <text class="name" x="480" y="218">Phaser</text>
+  <text class="name" x="786" y="218">Three.js</text>
+  <text class="note" x="174" y="249">Vector drawing</text>
+  <text class="note" x="480" y="249">Sprites and scenes</text>
+  <text class="note" x="786" y="249">3D geometry</text>
+  <path class="line" d="M174 270V288Q174 302 188 302H772Q786 302 786 288V270 M480 270V302"/>
+  <circle cx="480" cy="302" r="5" fill="#49237b"/>
+  <path class="arrow" d="M480 302V333"/>
+  <rect x="32" y="337" width="578" height="100"/>
+  <image href="../../.github/profile/assets/marks/psyweb.png" x="52" y="346" width="82" height="82"/>
+  <g class="left">
+    <text class="name" x="158" y="383">PsyWeb SDK</text>
+    <text class="note" x="158" y="412">Browser events, inputs and game state</text>
+  </g>
+  <rect class="spec" x="688" y="337" width="240" height="100"/>
+  <image href="../../.github/profile/assets/marks/psyspec.png" x="700" y="352" width="70" height="70"/>
+  <text class="name" x="840" y="397">PsySpec</text>
+  <path class="rule" d="M688 387H615"/>
+  <path class="line" d="M318 437V470 M149 485Q149 470 164 470H792Q807 470 807 485"/>
+  <circle cx="318" cy="470" r="5" fill="#49237b"/>
+  <path class="arrow" d="M149 485V511"/>
+  <path class="arrow" d="M488 470V511"/>
+  <path class="arrow" d="M807 485V511"/>
+  <text class="tag" x="319" y="499">IN THE BROWSER</text>
+  <text class="tag" x="713" y="499">OPTIONAL</text>
+  <rect class="local" x="32" y="515" width="234" height="97"/>
+  <text class="label" x="149" y="558">Study Tools</text>
+  <text class="note" x="149" y="587">Setup and history</text>
+  <rect class="local" x="290" y="515" width="372" height="97"/>
+  <text class="label" x="476" y="556">Event recording</text>
+  <text class="label" x="476" y="586">State &amp; input replay</text>
+  <rect class="bridge" x="686" y="515" width="242" height="97"/>
+  <image href="../../.github/profile/assets/marks/psybridge.png" x="695" y="530" width="66" height="66"/>
+  <text class="label" x="837" y="572">PsyBridge</text>
+  <path class="arrow" d="M476 612V652"/>
+  <path class="arrow" d="M807 612V652"/>
+  <rect x="32" y="656" width="630" height="78"/>
+  <text class="label" x="157" y="703">Research data</text>
+  <path class="divider" d="M276 670V720"/>
+  <text class="note" x="468" y="702">Session manifest and event log</text>
+  <rect x="686" y="656" width="242" height="78"/>
+  <text class="label" x="807" y="688">EEG · OBS</text>
+  <text class="note" x="807" y="716">LSL and serial devices</text>
+</svg>

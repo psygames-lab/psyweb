@@ -12,7 +12,7 @@ export class Bridge {
     this.counts = {sent: 0, rejected: 0, unknown: 0, suppressed: 0, failed: 0}
   }
 
-  async pair({token, driver = 'mock', port = 18761}, check) {
+  async pair({token, driver = 'mock', port = 18761, record}, check) {
     this.driver = driver
     this.socket = new WebSocket('ws://127.0.0.1:' + Number(port) + '/v1')
     this.socket.onclose = event => {
@@ -20,13 +20,35 @@ export class Bridge {
     }
     this.socket.onmessage = event => this.receive(JSON.parse(event.data))
     await this.wait('connected')
-    return this.wait('hello.ok', 'hello', {token, clock_id: clock, sdk: 'psyweb', sdk_version: '0.1.0', check})
+    const hello = {token, driver, clock_id: clock, sdk: 'psyweb', sdk_version: '0.1.0', check}
+    if (!token) {
+      hello.desktop = true
+      if (record) {
+        if (document.hidden) throw new Error('window_missing')
+        this.title = document.title
+        hello.window = 'PsyWeb-' + crypto.randomUUID()
+        document.title = hello.window + ' ' + this.title
+      }
+    }
+    return this.wait('hello.ok', 'hello', hello, hello.desktop ? 80000 : 30000)
   }
 
-  async check(settings) {
+  restoreWindow() {
+    if (this.title === undefined) return
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    document.title = this.title
+    this.title = undefined
+  }
+
+  async check(settings, signal) {
+    const cancel = () => this.fail('cancelled')
+    signal?.throwIfAborted()
+    signal?.addEventListener('abort', cancel)
     try {
       return await this.pair(settings, {driver: settings.driver, record: settings.record})
     } finally {
+      signal?.removeEventListener('abort', cancel)
+      this.restoreWindow()
       if (this.socket) {
         this.socket.onclose = null
         this.socket.close()
@@ -36,8 +58,18 @@ export class Bridge {
 
   async open(settings, catalog) {
     const {driver = 'mock', record = false} = settings
-    await this.pair(settings)
-    await this.wait('session.ready', 'session.open', {driver, record, catalog})
+    try {
+      await this.pair(settings)
+      if (this.title !== undefined) {
+        this.onVisibility = () => { if (document.hidden) this.fail('window_hidden') }
+        document.addEventListener('visibilitychange', this.onVisibility)
+        if (document.hidden) throw new Error('window_hidden')
+      }
+      await this.wait('session.ready', 'session.open', {driver, record, catalog}, 45000)
+    } catch (error) {
+      this.fail(error.message)
+      throw error
+    }
     this.ping()
     this.timer = setInterval(() => {
       if (this.pinging) this.fail('ping_timeout')
@@ -45,9 +77,9 @@ export class Bridge {
     }, 5000)
   }
 
-  wait(expected, type, body) {
+  wait(expected, type, body, timeout = 30000) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.fail('timeout'), 30000)
+      const timer = setTimeout(() => this.fail('timeout'), timeout)
       this.waiter = {expected, resolve, reject, timer}
       if (type) this.send(type, body)
       else this.socket.onopen = () => this.resolve('connected')
@@ -107,6 +139,7 @@ export class Bridge {
       if (['failed', 'cancelled'].includes(body.status)) this.counts.failed++
     }
     if (type === 'session.closed') {
+      this.restoreWindow()
       this.report = body
       this.socket.close()
       if (body.status !== 'closed') return this.fail(body.reason || 'interrupted')
@@ -116,6 +149,7 @@ export class Bridge {
 
   fail(reason) {
     if (this.error) return
+    this.restoreWindow()
     this.error = reason
     clearInterval(this.timer)
     this.socket?.close()

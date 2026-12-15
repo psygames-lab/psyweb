@@ -12,6 +12,12 @@ Capture browser events with a native JavaScript module. No bundler or Godot inst
 
 For game integration, follow the [Study Tools design guide](https://github.com/psygames-lab/psyspec/blob/main/STUDY_TOOLS.md). It covers menu behavior, session boundaries, browser pairing and shared marker semantics. The [Study Tools example](example/study.html) uses the optional browser panel and controller.
 
+## Web game architecture
+
+![Canvas 2D, Phaser and Three.js connect to PsyWeb for recording, state and input replay, and optional PsyBridge outputs.](docs/architecture.png)
+
+Games can use TypeScript and Vite with any of these renderers. Keep the simulation on a fixed time step, pass input and state to PsyWeb, and render the same state during replay. A browser session can export research data locally. Only device markers and OBS require a running PsyBridge.
+
 ## Try the demo
 
 From this repository run `python -m http.server 8000 --bind 127.0.0.1`. Open the [local demo](http://127.0.0.1:8000/example/) in Chrome. Leave **Behavior only** selected and click **Start → Hit → Miss → Hit → End**.
@@ -37,7 +43,7 @@ const showHistory = mountStudyTools(panel, study, label => {
 })
 ```
 
-Supply the panel element and menu button from the game. Call `showHistory()` each time the panel opens. The game owns the styles and menu. For custom controls, call `await study.apply({participant_label, study_blocks, overrides})`. Overrides map rule IDs to integer codes. Add `driver`, `record`, `port` and `token` only for a running PsyBridge authorized for this origin. Applying checks devices without starting capture. Use `study.check(options, code)` for an explicit isolated test.
+Supply the panel element and menu button from the game. Call `showHistory()` each time the panel opens. The game owns the styles and menu. For custom controls, call `await study.apply({participant_label, study_blocks, overrides})`. Overrides map rule IDs to integer codes. For automatic device checks pass `driver` or `record`. Open PsyBridge Desktop on Windows, then approve the exact browser origin once. A packaged Desktop with browser launch enabled can also be opened from the panel. Only supply `port` and `token` for an external service under **Advanced**. Use a dedicated Chrome, Edge or Firefox window for Desktop video. OBS captures the browser frame and may include audio from other tabs. Changing tabs interrupts the recording. Applying checks devices without starting capture. Use `study.check(options, code)` for an explicit isolated test.
 
 Call `await study.play()` from the Play gesture. It returns a Session when enabled and leaves ordinary play unrecorded. Report each real transition once with `study.observe('round_start')`, `study.observe('pause')` and `study.observe('resume')`. Use `study.observe(tag, payload)` for other game events. Await `study.stop()` at the end or use it to cancel preparation. Handle interruptions and allow export of incomplete runs. The active session also supports input and state capture. Run `node --test` with a sibling PsySpec checkout to include the shared examples.
 
@@ -84,7 +90,7 @@ Run `node --test` with PsySpec checked out at `../psyspec`.
 
 ## Send markers
 
-Start [PsyBridge](https://github.com/psygames-lab/psybridge) and select its driver in the demo. For your own task, read `token` from the operator's pairing input. Start a session with pulses or recording from a user gesture so the browser can play the tone.
+Start [PsyBridge](https://github.com/psygames-lab/psybridge) and select its driver in the demo. Leave the token blank for Desktop. For a command line service, use its temporary key. Start a session with pulses or recording from a user gesture so the browser can play the tone.
 
 ```js
 import {Session} from './src/index.js'

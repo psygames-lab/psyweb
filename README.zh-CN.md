@@ -8,6 +8,10 @@
 
 [English](README.md) · [官网](https://psygames-lab.github.io/) · [PsyGames Lab](https://github.com/psygames-lab/.github/blob/main/profile/README.zh-CN.md) · [系统架构](https://github.com/psygames-lab/.github/blob/main/profile/README.zh-CN.md#系统架构) · [设备通信时序](https://github.com/psygames-lab/psybridge/blob/main/README.zh-CN.md#服务架构)
 
+![三种渲染方式通过 PsyWeb 记录行为、回放状态和输入，并可选连接 PsyBridge](docs/architecture.png)
+
+游戏可以用 TypeScript 和 Vite，选择 Canvas 2D、Phaser 或 Three.js 渲染。固定步长更新游戏状态，将输入和状态交给 PsyWeb 记录。纯行为数据可以在浏览器端导出，打标或录像才需要 PsyBridge。
+
 原生 ES 模块，无打包依赖。从仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，用 Chrome 打开 [示例](http://127.0.0.1:8000/example/)。默认「Behavior only」（纯行为）模式。依次选择 Start、Hit、Miss、Hit、End。结束后选择「Save to folder」保存到目录，或逐文件下载到同一局的文件夹。行为数据暂存在页面内存，离开前务必保存。在当前页面再次开始时，前几局的文件仍可从下方折叠栏下载。刷新页面会清空这些链接。
 
 ## 最短接入
@@ -29,9 +33,13 @@ const files = s.files() // 文件名到 UTF-8 文本
 
 游戏提供 `captureState()` 和 `applyState(state)`。只记录状态可以用原有采样器。用 `recordInput` 记录输入，或在游戏中按需启用 `capture_input` 和 `capture_gamepads`。手柄按浏览器动画帧轮询，可能漏掉很短的按键。若还需要输入模拟，按 [PsySpec](https://github.com/psygames-lab/psyspec/blob/main/REPLAY.md) 保存初始条件和版本，每个固定步用 `recordStep` 同时写入有序输入和步后状态，替代原采样器。模拟需要隔离的重置和更新回调。逐步核对失败时保留原始状态回放。见[接入示例](README.md#state-and-input-replay)。
 
+## Study Tools
+
+行为日志可以独立运行。开启录像或选择打标后会尝试连接 PsyBridge Desktop。在桌面端核对网址后点 **Trust site**，可随时通过 **Revoke** 撤销。录制请用单独的浏览器窗口，切换标签会中断录制。视频保存在桌面端，行为日志请在离开网页前导出。手动连接命令行服务时才需要在 **Advanced** 输入密钥。
+
 ## 设备实验
 
-先启动 [PsyBridge](https://github.com/psygames-lab/psybridge/blob/main/README.zh-CN.md)。示例中选择相同的驱动并粘贴配对码，点击开始。录制或脉冲模式会播放提示音并显示色块，须由用户手势启动。自定义任务可使用下例，`token` 从本机操作员输入取得。
+先启动 [PsyBridge](https://github.com/psygames-lab/psybridge/blob/main/README.zh-CN.md)。示例中选择相同的驱动，桌面版留空密钥，命令行版粘贴配对码，点击开始。录制或脉冲模式会播放提示音并显示色块，须由用户手势启动。自定义任务可使用下例，`token` 从本机操作员输入取得。
 
 ```js
 const marker_config = {game_name:'target', catalog_id:'target.pilot', catalog_version:'1.0.0',

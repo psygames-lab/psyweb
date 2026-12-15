@@ -20,11 +20,13 @@
 <p>Choose a mode and select Start. Try Hit, Miss, then Hit again. Select End and save your session.</p>
 <section>
   <select id="mode" aria-label="Mode"><option value="">Behavior only</option><option value="mock">mock · Simulated markers</option><option value="loop">loop · Serial loopback</option><option value="lsl">lsl · LSL markers</option><option value="serial">serial · Serial device</option><option value="none">OBS only</option></select>
-  <input id="token" type="password" placeholder="Bridge pairing code" autocomplete="off" aria-label="Pairing code">
+  <details><summary>Advanced · external service</summary>
+    <label>Bridge access key <input id="token" type="password" autocomplete="off"></label>
+  </details>
   <label><input type="checkbox" id="record"> Record with OBS</label>
 </section>
 <section><button id="start">Start</button><button disabled id="hit">Hit</button><button disabled id="miss">Miss</button><button disabled id="rest">Break</button><button disabled id="stop">End</button></section>
-<p id="status" role="status">You can record behavior without PsyBridge. Device modes use a flash and a tone for synchronization.</p>
+<p id="status" role="status">You can record behavior without PsyBridge. For device modes, approve this site in PsyBridge Desktop. Use a separate window for OBS. Device modes use a flash and a tone for synchronization.</p>
 <pre id="events"></pre>
 <button id="save" disabled>Save to folder</button>
 <div id="downloads"></div>

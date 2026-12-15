@@ -40,7 +40,7 @@ test('explicit catalog, stable overrides, conflicts and access checks', async ()
   collision.rules[1].match = collision.rules[0].match
   await assert.rejects(StudyTools.resolveCatalog(collision), /Ambiguous/)
   await tools.apply({participant_label: 'a', overrides: {round_start: 1}})
-  await assert.rejects(tools.apply({participant_label: 'a', record: true}), /access key/)
+  await assert.rejects(tools.apply({participant_label: 'a', record: true, port: 0}), /valid PsyBridge port/)
   await tools.play()
   const run = await tools.stop()
   const saved = JSON.parse(run.files()['marker_config.json'])
