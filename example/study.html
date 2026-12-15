@@ -82,7 +82,8 @@ el('stop').onclick = async () => {
   el('stop').disabled = true
   try {
     const session = await study.stop()
-    menu(session ? 'Export this run in Study Tools → Sessions before leaving.' : '')
+    menu(!session ? '' : !session.manifest.recording.complete ? 'Incomplete run. Review Study Tools.' :
+      session.storageError ? 'Export before leaving. Local save failed.' : 'Saved in Study Tools → Sessions.')
   } catch (error) { menu('Interrupted · ' + error.message) }
 }
 </script>

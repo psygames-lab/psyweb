@@ -60,3 +60,27 @@ test('PsySpec block ordering', {skip: !spec}, async () => {
     assert.deepEqual(run.rows.slice(1, -1).map(row => row.event_tag), scenario.tags)
   }
 })
+
+test('session names include a safe pseudonym and local time without merging consecutive runs', async () => {
+  const tools = create()
+  await tools.apply({participant_label: 'S01 / 组'})
+  const first = await tools.play()
+  await tools.stop('shutdown')
+  assert.match(first.id, /^web_sub-S01-组_sample_\d{8}-\d{6}_[0-9a-f]{10}$/)
+  assert.equal(first.manifest.recording.complete, false)
+  assert.equal(first.manifest.participant_label, 'S01 / 组')
+  const next = await tools.play()
+  assert.notEqual(next.id, first.id)
+  await tools.stop()
+})
+
+test('a disconnect during close cannot return a successful stop', async () => {
+  const tools = create()
+  await tools.apply({participant_label:'A'})
+  const session = await tools.play()
+  session.bridge = {summary: () => ({status:'interrupted',reason:'disconnected'})}
+  session.bridge.close = async () => session.finish('interrupted')
+  await assert.rejects(tools.stop(), /disconnected/)
+  assert.equal(tools.history.length, 1)
+  assert.equal(session.manifest.recording.complete, false)
+})

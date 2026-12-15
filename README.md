@@ -26,7 +26,9 @@ Choose **Save to folder** or download all files for the run into one directory. 
 
 ## Study Tools
 
-Open [Target with Study Tools](http://127.0.0.1:8000/example/study.html) on the same server. Play once without capture. Enter a Sub ID in Study Tools, enable pause splitting, select Done and use Play → Pause → Resume → Stop. Download the files under **Study Tools → Sessions** before closing the tab. History lives in memory.
+Open [Target with Study Tools](http://127.0.0.1:8000/example/study.html) on the same server. Play once without capture. Enter a Sub ID in Study Tools, enable pause splitting, select Done and use Play → Pause → Resume → Stop. Open **Study Tools → Sessions** to export the SDK files as one ZIP, download individual files or remove a local copy. OBS video and Bridge receipts stay in the Bridge folder. Only use a pseudonymous Sub ID. See [session filenames](https://github.com/psygames-lab/psyspec#session-filenames). Update PsyBridge before using LSL.
+
+Study Tools checkpoints new runs in IndexedDB every second or 120 events. Reopen the same game in the same browser profile and origin (including port). An interrupted tab can lose the last uncommitted batch. Recovered partial runs remain incomplete. Export and verify before removing a run on a shared computer. Site data may be cleared or evicted, and private browsing may discard it. If storage fails, export the in-memory copy immediately. Set `persist: false` on StudyTools for memory-only capture. Direct Session users opt in with `persist: true`. Access keys and setup fields are excluded from storage.
 
 ```js
 import {StudyTools, mountStudyTools} from './src/index.js'

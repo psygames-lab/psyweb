@@ -1,3 +1,4 @@
+import {journal, listRuns, readRun, removeRun} from './archive.js'
 import {Bridge, clock, now} from './bridge.js'
 
 export {mountStudyTools} from './study-panel.js'
@@ -39,11 +40,22 @@ function snapshot(payload) {
   }))
 }
 
+function sessionName(subject, game, date) {
+  const part = (text, length) => {
+    const safe = String(text || '').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    return /[\p{L}\p{N}]/u.test(safe) ? Array.from(safe).slice(0, length).join('') : 'anonymous'
+  }
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+  const stamp = local.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
+  return ['web_sub-' + part(subject, 20), part(game, 18), stamp, crypto.randomUUID().replaceAll('-', '').slice(0, 10)].join('_')
+}
+
 export class Session {
   constructor(config) {
     this.config = config
     this.rows = []
     this.droppedSamples = 0
+    this.storageError = false
     this.block = 0
     this.next = {episode: 0, probe: 0}
   }
@@ -54,14 +66,16 @@ export class Session {
     if (!game_name || (marker_config && marker_config.game_name !== game_name))
       throw new Error('Check game_name and marker_config')
     this.rules = markerRules(marker_config, equipment?.pulses || equipment?.record)
-    this.id = 'web_' + crypto.randomUUID()
+    const date = new Date()
+    this.id = sessionName(participant_label, game_name, date)
     const info = {...snapshot(metadata || {}), sdk: 'psyweb', sdk_version: '0.1.0', clock_id: clock}
     if (marker_config) info.event_catalog = {id: marker_config.catalog_id, version: marker_config.catalog_version}
     this.manifest = {schema_version: '0.2.0', session_id: this.id, game_name,
       study_id: study_id || game_name, participant_label: participant_label || 'anonymous',
       build_version: build_version || 'dev', platform: 'Web', metadata: info,
-      time_origin_usec: now(), wall_time_iso: new Date().toISOString(), recording: {complete: false}}
+      time_origin_usec: now(), wall_time_iso: date.toISOString(), recording: {complete: false}}
     this.active = true
+    if (this.config.persist && typeof window !== 'undefined') this.journal = journal(this)
     this.log('session', 'session_start', {}, this.manifest.time_origin_usec)
     if (equipment) {
       const {driver = 'mock', record = false, pulses = false} = equipment
@@ -156,6 +170,7 @@ export class Session {
     if (this.episode) row.episode_id = this.episode
     if (this.probe) row.probe_id = this.probe
     this.rows.push(row)
+    this.journal?.append()
     return {...row, payload: structuredClone(row.payload)}
   }
 
@@ -219,6 +234,12 @@ export class Session {
     this.log('frame', 'frame_sample', {...sample, tick}, t)
   }
 
+  warn(message) {
+    if (this.warning === message) return
+    this.warning = message
+    this.config.onWarning?.(message)
+  }
+
   sampleFrames(sample, interval = 1) {
     if (!this.active || this.closing) throw new Error('Session is not active')
     if (!Number.isInteger(interval) || interval < 1) throw new Error('Expected a positive frame interval')
@@ -229,7 +250,10 @@ export class Session {
       try {
         this.log('frame', 'frame_sample', sample() ?? null)
       } catch (error) {
-        if (++this.droppedSamples === 1) console.warn('Frame sample dropped', error)
+        if (++this.droppedSamples === 1) {
+          this.warn('Frame sample dropped')
+          console.warn('Frame sample dropped', error)
+        }
       }
     }
     if (this.frame != null) cancelAnimationFrame(this.frame)
@@ -267,6 +291,9 @@ export class Session {
     if (this.audio) await this.#pulse('end')
     if (this.active && this.bridge) await this.bridge.close()
     this.finish(reason)
+    await this.saved
+    if (this.manifest.transport?.status === 'interrupted')
+      throw new Error(this.manifest.transport.reason || 'interrupted')
   }
 
   finishTask() {
@@ -287,8 +314,10 @@ export class Session {
     this.#append('session', 'session_end', {reason})
     this.active = false
     if (this.bridge) this.manifest.transport = this.bridge.summary()
-    this.manifest.recording = {status: 'closed', complete: this.droppedSamples === 0, accepted_events: this.rows.length,
+    const complete = this.droppedSamples === 0 && !['shutdown', 'interrupted', 'open_failed', 'aborted', 'cancelled'].includes(reason)
+    this.manifest.recording = {status: 'closed', end_reason: reason, complete, accepted_events: this.rows.length,
       written_events: this.rows.length, dropped_events: 0, dropped_samples: this.droppedSamples, write_error: 0}
+    this.saved = this.journal?.close()
   }
 
   files() {
@@ -325,6 +354,7 @@ export class StudyTools {
     this.config = config
     this.label = ''
     this.history = []
+    this.persist = config.persist !== false && typeof window !== 'undefined'
   }
 
   static commonRules() {
@@ -395,6 +425,7 @@ export class StudyTools {
         ? await StudyTools.resolveCatalog(this.config.marker_config, options.overrides) : undefined
       if (catalog && catalog.game_name !== this.config.game_name) throw new Error('Catalog belongs to another game')
       if (equipment) await this.check({...equipment, signal: options.signal})
+      options.signal?.throwIfAborted()
       this.#equipment = equipment
       this.settings = {enabled, participant_label: participant, marker_config: catalog, study_blocks: !!options.study_blocks}
       this.label = !enabled ? '' : !equipment ? 'BEHAVIOR ONLY' :
@@ -409,7 +440,7 @@ export class StudyTools {
     if (this.session || this.#busy) throw new Error('Study Tools is busy')
     if (!this.settings?.enabled) return
     const {participant_label, marker_config, study_blocks} = this.settings
-    const session = new Session({...this.config, export_catalog: true, participant_label, marker_config,
+    const session = new Session({...this.config, persist: this.persist, export_catalog: true, participant_label, marker_config,
       metadata: {...this.config.metadata, study_blocks},
       onInterrupt: reason => {
         this.#archive(session)
@@ -437,10 +468,46 @@ export class StudyTools {
     return s.bridge ? s.logWithMarker('gameplay', tag, payload) : s.log('gameplay', tag, payload)
   }
 
+  async savedRuns() {
+    if (!this.persist) return []
+    const runs = await listRuns(this.config.game_name)
+    return runs.filter(run => run.id !== this.session?.id && !this.history.some(s => s.id === run.id))
+      .sort((a, b) => b.manifest.wall_time_iso.localeCompare(a.manifest.wall_time_iso))
+  }
+
+  async restore(run) {
+    const session = new Session({export_catalog: true, marker_config: run.catalog})
+    session.id = run.id
+    session.manifest = run.manifest
+    const chunks = await readRun(run.id)
+    session.rows = chunks.flatMap(chunk => chunk.rows)
+    if (!session.rows.length) throw Error('No saved data for this session')
+    const stats = run.manifest.recording
+    if (stats.complete && (stats.written_events !== session.rows.length ||
+        stats.accepted_events !== session.rows.length ||
+        session.rows.some((row, i) => row.event_id !== 'EV_' + String(i + 1).padStart(8, '0')))) {
+      stats.complete = false
+      stats.end_reason = 'storage_incomplete'
+    }
+    if (run.device) session.bridge = {audit: chunks.flatMap(chunk => chunk.audit || []),
+      pairs: chunks.flatMap(chunk => chunk.pairs || []), report: {obs: run.video}}
+    return session
+  }
+
+  async forget(id) {
+    if (this.persist) await removeRun(id)
+    this.history = this.history.filter(s => s.id !== id)
+  }
+
   #archive(session) {
     if (session !== this.session) return
     this.session = undefined
     this.history.unshift(session)
+    // Retain one immediate replay and every run that lacks a durable copy.
+    if (session.journal) session.saved?.then(() => {
+      session.persisted = !session.storageError
+      this.history = this.history.filter((s, i) => !i || !s.persisted)
+    })
   }
 
   async stop(reason = 'completed') {
@@ -450,8 +517,11 @@ export class StudyTools {
       s.bridge?.fail('cancelled')
       return
     }
-    await s.end(reason)
-    this.#archive(s)
+    try {
+      await s.end(reason)
+    } finally {
+      if (!s.active) this.#archive(s)
+    }
     return s
   }
 }

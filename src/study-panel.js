@@ -1,3 +1,13 @@
+import {zip} from './zip.js'
+
+function download(name, blob) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
 // Optional native controls. The game owns the menu, theme and Play button.
 export function mountStudyTools(root, study, onDone) {
   root.innerHTML = `<fieldset>
@@ -31,7 +41,7 @@ export function mountStudyTools(root, study, onDone) {
       <div data-test><label>Test code <input name="code" type="number" value="243"></label>
       <button type="button" name="send">Send test marker</button></div>
     </details>
-    <details><summary>Sessions</summary><div data-history></div></details>
+    <details><summary>Sessions</summary><p data-storage></p><div data-history></div></details>
     <p role="status" aria-live="polite"></p><button type="button" name="done">Done</button>
   </fieldset>
   <button type="button" name="cancelCheck" hidden>Cancel connection</button>`
@@ -69,7 +79,18 @@ export function mountStudyTools(root, study, onDone) {
   })
   reset.hidden = !rules.length
   reset.onclick = () => fields.forEach(([, field], i) => { field.value = rules[i].code })
-  let scheduled
+  const controls = [...root.querySelectorAll('input, select')]
+  const snapshot = () => controls.map(e => e.type === 'checkbox' ? e.checked : e.value)
+  let applied = snapshot(), scheduled, checking
+  function restore() {
+    checking?.abort(new Error('cancelled'))
+    controls.forEach((e, i) => { e[e.type === 'checkbox' ? 'checked' : 'value'] = applied[i] })
+    refresh()
+  }
+  root.closest('dialog')?.addEventListener('cancel', restore)
+  find('[data-storage]').textContent = study.persist
+    ? 'Runs stay in this browser until removed or site data is cleared. Export before leaving a shared computer. Video stays in PsyBridge.'
+    : 'Export before leaving this page.'
   function refresh() {
     clearTimeout(scheduled)
     launch.hidden = true
@@ -101,7 +122,7 @@ export function mountStudyTools(root, study, onDone) {
     launch.hidden = true
     find('fieldset').disabled = true
     const desktop = !external.checked && !find('[data-bridge]').hidden
-    const pending = new AbortController()
+    const pending = checking = new AbortController()
     const signal = pending.signal
     cancelCheck.hidden = !desktop || action === 'send'
     cancelCheck.onclick = () => pending.abort(new Error('cancelled'))
@@ -128,6 +149,7 @@ export function mountStudyTools(root, study, onDone) {
       if (action === 'apply') {
         const label = await study.apply(settings)
         status(label ? 'Configured · ' + label : 'Play without recording.')
+        applied = snapshot()
         onDone(label)
       } else status(await study.check(settings, action === 'send' ? code.valueAsNumber : undefined))
     } catch (error) {
@@ -136,6 +158,7 @@ export function mountStudyTools(root, study, onDone) {
         status('Start PsyBridge Desktop and check again. For the command line service, use Advanced.')
       } else status(guidance[error.message] || error.message)
     } finally {
+      checking = undefined
       cancelCheck.hidden = true
       find('fieldset').disabled = false
     }
@@ -145,46 +168,74 @@ export function mountStudyTools(root, study, onDone) {
   send.onclick = () => run('send')
   done.onclick = () => run('apply')
   refresh()
+  let generation = 0
   return function showHistory() {
+    restore()
+    const current = ++generation
     const history = find('[data-history]')
-    history.textContent = study.history.length ? 'Export before leaving this page.' : 'No recordings yet.'
-    for (const session of study.history) {
+    history.replaceChildren()
+    for (const session of study.history) addRun(session)
+    study.savedRuns().then(saved => {
+      if (generation !== current) return
+      for (const run of saved) addRun(run)
+      if (!history.children.length) history.textContent = 'No recordings yet.'
+    }).catch(() => { find('[data-storage]').textContent = 'Local storage unavailable. Export before leaving.' })
+
+    function addRun(run) {
       const entry = document.createElement('details')
       const summary = document.createElement('summary')
-      const {participant_label, wall_time_iso, metadata, recording, transport} = session.manifest
-      const complete = recording.complete && (!transport || transport.status === 'closed')
-      const video = metadata.equipment?.record ? session.bridge.report?.obs?.status || 'unconfirmed' : 'off'
+      const {participant_label, wall_time_iso, metadata, recording, transport} = run.manifest
+      const complete = recording.complete && recording.status === 'closed' && (!transport || transport.status === 'closed')
+      const obs = run.video || run.bridge?.report?.obs
+      const video = metadata.equipment?.record ? obs?.status || 'unconfirmed' : 'off'
       summary.textContent = [participant_label, new Date(wall_time_iso).toLocaleString(),
-        metadata.equipment?.driver || 'behavior only', complete ? 'Log complete' : 'Incomplete', 'Video ' + video].join(' · ')
+        metadata.equipment?.driver || 'behavior only', complete ? 'Log complete' : 'Incomplete',
+        'Video ' + video, run.storageError ? 'Export now · local save failed' : ''].filter(Boolean).join(' · ')
       entry.append(summary)
-      entry.ontoggle = () => {
+      const button = (label, action, title = '') => {
+        const el = document.createElement('button')
+        el.type = 'button'
+        el.textContent = label
+        el.title = title
+        el.onclick = async () => {
+          try { await action() } catch (error) { status(error.message) }
+        }
+        entry.append(el)
+      }
+      entry.ontoggle = async () => {
         entry.replaceChildren(summary)
         if (!entry.open) return
         if (video === 'archived') {
           const note = document.createElement('p')
-          note.textContent = 'Video saved by PsyBridge · ' + session.id + '/' + session.bridge.report.obs.video
+          note.textContent = 'Video saved by PsyBridge · ' + run.id + '/' + obs.video
           entry.append(note)
         }
-        for (const [name, data] of Object.entries(session.files())) {
-          const button = document.createElement('button')
-          button.type = 'button'
-          button.title = name
-          button.textContent = ({
-            '_raw_events.jsonl': 'Event log',
-            '_session_manifest.json': 'Session manifest',
-            'marker_config.json': 'Marker mapping',
-            'marker_requests.jsonl': 'Marker requests',
+        try {
+          const session = run.files ? run : await study.restore(run)
+          if (!entry.open) return
+          if (complete && !session.manifest.recording.complete)
+            summary.textContent = summary.textContent.replace(' · Log complete · ', ' · Incomplete · ')
+          button('Export ZIP', () => download(run.id + '.zip', zip(session.files())))
+          if (study.config.onReplay && session.rows.some(row => row.event_tag === 'frame_sample'))
+            button('Replay session', () => study.config.onReplay(session))
+          for (const [suffix, label] of Object.entries({
+            '_raw_events.jsonl': 'Event log', '_session_manifest.json': 'Session manifest',
+            'marker_config.json': 'Marker mapping', 'marker_requests.jsonl': 'Marker requests',
             'clock_pairs.jsonl': 'Clock pairs'
-          })[name.replace(session.id, '')] || name
-          button.onclick = () => {
-            const link = document.createElement('a')
-            link.href = URL.createObjectURL(new Blob([data]))
-            link.download = name
-            link.click()
-            setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+          })) {
+            if (suffix === 'marker_config.json' && !session.config.marker_config) continue
+            if (suffix.endsWith('.jsonl') && !suffix.startsWith('_') && !session.bridge) continue
+            const name = suffix.startsWith('_') ? run.id + suffix : suffix
+            button(label, () => download(name, new Blob([session.files()[name]])), name)
           }
-          entry.append(button)
-        }
+          if (study.persist) button('Remove local copy', async () => {
+            if (!confirm('Remove this run from this browser? Export first. Downloaded files and Bridge recordings stay on disk.')) return
+            await study.forget(run.id)
+            entry.remove()
+            study.config.onRemove?.()
+            status('Local copy removed.')
+          })
+        } catch (error) { status(error.message) }
       }
       history.append(entry)
     }
